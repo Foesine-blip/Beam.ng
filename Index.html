@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="UTF-8">
+  <title>BeamNG Browser Mod - Krater Sprong</title>
+  <style>
+    body { margin: 0; background: #141414; color: #fff; font-family: 'Segoe UI', sans-serif; display: flex; flex-direction: column; align-items: center; }
+    .game-container { position: relative; margin-top: 15px; border: 2px solid #444; width: 920px; height: 480px; overflow: hidden; }
+    canvas { background: linear-gradient(#87CEEB 60%, #e0c097 60%); display: block; }
+    .bottom-ui { position: absolute; bottom: 15px; left: 50%; transform: translateX(-50%); display: flex; gap: 12px; background: rgba(0,0,0,0.65); padding: 8px 14px; border-radius: 6px; }
+    .mod-btn { padding: 8px 14px; font-size: 13px; cursor: pointer; border: none; border-radius: 4px; font-weight: bold; color: #fff; text-transform: uppercase; letter-spacing: 0.5px; }
+    .btn-vehicle { background: #4caf50; }
+    .btn-config { background: #8bc34a; color: #111; }
+    .btn-reset { background: #e53935; }
+    .pro-badge { position: absolute; bottom: 15px; left: 20px; font-size: 28px; font-weight: 900; color: #00e5ff; text-shadow: 2px 2px 0 #000; pointer-events: none; }
+    .tacho { position: absolute; bottom: 15px; right: 20px; width: 95px; height: 95px; border-radius: 50%; background: rgba(15,15,15,0.85); border: 3px solid #666; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; }
+    .tacho .speed { font-size: 26px; font-weight: bold; color: #fff; line-height: 1; }
+    .tacho .unit { font-size: 11px; color: #aaa; }
+    .tacho .gear { font-size: 15px; font-weight: bold; color: #00e5ff; margin-top: 2px; }
+    .top-bar { width: 920px; display: flex; justify-content: space-between; margin-top: 10px; font-size: 13px; color: #ccc; }
+    .status-tag { color: #00e5ff; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <div class="top-bar">
+    <div>Voertuig: <span id="vehName" class="status-tag">Camper Busje</span> | Config: <span id="cfgName" class="status-tag">Standaard</span></div>
+    <div>Besturing: <b>Pijltje Rechts</b> = Gas | <b>Pijltje Links</b> = Rem | <b>R</b> = Reset</div>
+  </div>
+  <div class="game-container">
+    <canvas id="game" width="920" height="480"></canvas>
+    <div class="pro-badge">PRO</div>
+    <div class="bottom-ui">
+      <button class="mod-btn btn-vehicle" onclick="randomVehicle()">Random Vehicle</button>
+      <button class="mod-btn btn-config" onclick="randomConfig()">Random Config</button>
+      <button class="mod-btn btn-reset" onclick="resetCar()">Reset (R)</button>
+    </div>
+    <div class="tacho">
+      <div class="speed" id="speedVal">0</div>
+      <div class="unit">MPH</div>
+      <div class="gear" id="gearVal">1</div>
+    </div>
+  </div>
+  <script>
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+    const vehicles = [
+      { name: "Camper Busje", w: 82, h: 36, wheelR: 10, color: "#d8c3a5", basePower: 0.36, stiff: 0.22 },
+      { name: "Sport Coupé", w: 78, h: 20, wheelR: 9, color: "#e63946", basePower: 0.52, stiff: 0.28 },
+      { name: "Monster Truck", w: 80, h: 32, wheelR: 16, color: "#2a9d8f", basePower: 0.48, stiff: 0.25 },
+      { name: "Zware Stadsbus", w: 115, h: 38, wheelR: 11, color: "#f4a261", basePower: 0.33, stiff: 0.18 },
+      { name: "Politie Sedan", w: 80, h: 24, wheelR: 9, color: "#1d3557", basePower: 0.46, stiff: 0.25 }
+    ];
+    const configs = [
+      { name: "Standaard", powerMult: 1.0, wheelMult: 1.0, stiffMult: 1.0, colorOverride: null },
+      { name: "Twin-Turbo Drag", powerMult: 1.65, wheelMult: 1.0, stiffMult: 1.1, colorOverride: "#ffbe0b" },
+      { name: "Offroad Bigfoot", powerMult: 1.25, wheelMult: 1.6, stiffMult: 0.85, colorOverride: null },
+      { name: "Roestbak (Slap)", powerMult: 0.85, wheelMult: 0.9, stiffMult: 0.45, colorOverride: "#7f5539" },
+      { name: "Raket Thruster", powerMult: 2.1, wheelMult: 1.1, stiffMult: 1.0, colorOverride: "#ff006e" }
+    ];
+    let currentVeh = vehicles[0], currentCfg = configs[0], nodes = [], springs = [], particles = [];
+    const keys = {};
+    window.addEventListener("keydown", e => { keys[e.code] = true; if (e.code === "KeyR") resetCar(); });
+    window.addEventListener("keyup", e => keys[e.code] = false);
+    function randomVehicle() { let n; do { n = vehicles[Math.floor(Math.random()*vehicles.length)]; } while (n===currentVeh); currentVeh=n; resetCar(); }
+    function randomConfig() { let n; do { n = configs[Math.floor(Math.random()*configs.length)]; } while (n===currentCfg); currentCfg=n; resetCar(); }    function resetCar() {
+      document.getElementById("vehName").innerText = currentVeh.name;
+      document.getElementById("cfgName").innerText = currentCfg.name;
+      particles = [];
+      const w = currentVeh.w, h = currentVeh.h, startX = 40, startY = 260 - h;
+      const stiff = Math.min(0.45, currentVeh.stiff * currentCfg.stiffMult);
+      nodes = [
+        { x: startX, y: startY, oldx: startX, oldy: startY },
+        { x: startX + w, y: startY, oldx: startX + w, oldy: startY },
+        { x: startX + w + 4, y: startY + h, oldx: startX + w + 4, oldy: startY + h },
+        { x: startX - 4, y: startY + h, oldx: startX - 4, oldy: startY + h }
+      ];
+      const diag = Math.hypot(w, h);
+      springs = [
+        { a: 0, b: 1, len: w, stiff: stiff }, { a: 1, b: 2, len: h, stiff: stiff },
+        { a: 2, b: 3, len: w + 8, stiff: stiff }, { a: 3, b: 0, len: h, stiff: stiff },
+        { a: 0, b: 2, len: diag, stiff: stiff * 0.65 }, { a: 1, b: 3, len: diag, stiff: stiff * 0.65 }
+      ];
+    }
+    function getGroundY(x) {
+      if (x < 230) return 305;
+      if (x < 330) return 305 - (x - 230) * 0.72;
+      if (x < 355) return 233 + (x - 330) * 9.2;
+      if (x < 650) return 463;
+      if (x < 685) return 463 - (x - 650) * 4.5;
+      return 305;
+    }
+    function spawnLavaParticles(x, y) {
+      for (let i = 0; i < 4; i++) particles.push({ x: x + (Math.random()-0.5)*30, y: y, vx: (Math.random()-0.5)*4, vy: -Math.random()*5-1, life: 35 });
+    }
+    function update() {
+      const power = currentVeh.basePower * currentCfg.powerMult, wheelR = currentVeh.wheelR * currentCfg.wheelMult;
+      for (let n of nodes) {
+        let vx = (n.x - n.oldx) * 0.992, vy = (n.y - n.oldy) * 0.992;
+        n.oldx = n.x; n.oldy = n.y; n.x += vx; n.y += vy + 0.35;
+      }
+      const onGround = (nodes[2].y >= getGroundY(nodes[2].x) - wheelR - 3) || (nodes[3].y >= getGroundY(nodes[3].x) - wheelR - 3);
+      if (keys["ArrowRight"] && (onGround || currentCfg.name === "Raket Thruster")) {
+        nodes[2].x += power; nodes[3].x += power;
+        if (currentCfg.name === "Raket Thruster") particles.push({ x: nodes[3].x, y: nodes[3].y - 5, vx: -5, vy: (Math.random()-0.5)*2, life: 15 });
+      }
+      if (keys["ArrowLeft"] && onGround) { nodes[2].x -= power * 0.7; nodes[3].x -= power * 0.7; }
+      for (let iter = 0; iter < 5; iter++) {
+        for (let s of springs) {
+          let n1 = nodes[s.a], n2 = nodes[s.b], dx = n2.x - n1.x, dy = n2.y - n1.y;
+          let dist = Math.hypot(dx, dy) || 0.001, diff = (dist - s.len) / dist;
+          if (Math.abs(dist - s.len) > 10) s.len += (dist - s.len) * 0.18;
+          let ox = dx * diff * s.stiff, oy = dy * diff * s.stiff;
+          n1.x += ox; n1.y += oy; n2.x -= ox; n2.y -= oy;
+        }
+        for (let i = 0; i < nodes.length; i++) {
+          let n = nodes[i], r = (i === 2 || i === 3) ? wheelR : 2, ground = getGroundY(n.x) - r;
+          if (n.y > ground) {
+            let impact = n.y - ground; n.y = ground; n.oldx = n.x - (n.x - n.oldx) * 0.88;
+            if (impact > 6) n.oldy = n.y;
+            if (n.x > 355 && n.x < 650 && n.y > 430) spawnLavaParticles(n.x, n.y);
+          }
+          if (n.x < 10) n.x = 10; if (n.x > canvas.width - 10) n.x = canvas.width - 10;
+        }
+      }
+      let speed = Math.round(Math.hypot(nodes[2].x - nodes[2].oldx, nodes[2].y - nodes[2].oldy) * 14);
+      document.getElementById("speedVal").innerText = speed;
+      document.getElementById("gearVal").innerText = speed === 0 ? "N" : Math.min(6, Math.floor(speed / 22) + 1);
+      for (let i = particles.length - 1; i >= 0; i--) { let p = particles[i]; p.x += p.vx; p.y += p.vy; p.life--; if (p.life <= 0) particles.splice(i, 1); }
+    }
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = "#4a7c59";
+      [80, 150, 740, 830].forEach(cx => { ctx.fillRect(cx, 275, 6, 30); ctx.fillRect(cx - 6, 285, 18, 4); });
+      ctx.beginPath(); ctx.moveTo(0, canvas.height);
+      for (let x = 0; x <= canvas.width; x += 4) ctx.lineTo(x, getGroundY(x));
+      ctx.lineTo(canvas.width, canvas.height); ctx.fillStyle = "#4e3b31"; ctx.fill();
+      ctx.fillStyle = "#e63900"; ctx.fillRect(355, 450, 295, 30);
+      ctx.beginPath(); ctx.moveTo(nodes[0].x, nodes[0].y); ctx.lineTo(nodes[1].x, nodes[1].y);
+      ctx.lineTo(nodes[2].x, nodes[2].y); ctx.lineTo(nodes[3].x, nodes[3].y); ctx.closePath();
+      ctx.fillStyle = currentCfg.colorOverride || currentVeh.color; ctx.fill();
+      ctx.strokeStyle = "#111"; ctx.lineWidth = 2.5; ctx.stroke();
+      const wheelR = currentVeh.wheelR * currentCfg.wheelMult;
+      [nodes[2], nodes[3]].forEach(w => {
+        ctx.beginPath(); ctx.arc(w.x, w.y, wheelR, 0, Math.PI * 2);
+        ctx.fillStyle = "#1c1c1c"; ctx.fill(); ctx.strokeStyle = "#999"; ctx.lineWidth = 2; ctx.stroke();
+      });
+      particles.forEach(p => { ctx.fillStyle = `rgba(255, ${Math.floor(Math.random()*180)}, 0, ${p.life/35})`; ctx.fillRect(p.x, p.y, 5, 5); });
+    }
+    function loop() { update(); draw(); requestAnimationFrame(loop); }
+    resetCar(); loop();
+  </script>
+</body>
+</html>
+
